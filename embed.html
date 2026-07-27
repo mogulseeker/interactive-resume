@@ -115,7 +115,7 @@ h2{font-size:1.02rem;margin:0 0 3px;font-weight:620}
 
 /* ---------- timeline ---------- */
 /* --lab lives on .tlwrap so the rows AND the axis share one scale origin */
-.tlwrap{--lab:232px}
+.tlwrap{--lab:300px}
 .axis{position:relative;height:17px;margin-left:var(--lab);font-size:.7rem;color:var(--text-muted)}
 .axis span{position:absolute;transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
 .trow{
@@ -125,14 +125,20 @@ h2{font-size:1.02rem;margin:0 0 3px;font-weight:620}
 .trow:hover{background:var(--wash)}
 .trow.dim{opacity:.28}
 .trow.sel{background:var(--wash)}
+/* Organisation and title share one line, separated by a muted pipe. Stacking
+   them made the row twice the height of the bar and left dead space around it. */
 .tlab{
-  padding:4px 12px 4px 6px;min-width:0;
-  font-size:.78rem;line-height:1.25;
+  display:flex;align-items:baseline;gap:6px;min-width:0;
+  padding:3px 12px 3px 6px;font-size:.78rem;line-height:1.2;
+  white-space:nowrap;overflow:hidden;
 }
-.tlab b{display:block;font-weight:600;color:var(--text-primary);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tlab span{display:block;color:var(--text-muted);font-size:.72rem;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Both can ellipsize, but the title's shrink factor is 20x the org's, so the
+   title gives way first and the organisation name stays whole while it fits. */
+.tlab b{flex:0 1 auto;min-width:0;font-weight:600;color:var(--text-primary);
+  overflow:hidden;text-overflow:ellipsis}
+.tlab span{flex:0 20 auto;min-width:0;color:var(--text-muted);font-size:.73rem;
+  overflow:hidden;text-overflow:ellipsis}
+.tlab span::before{content:"|";color:var(--baseline);margin-right:6px}
 .track{position:relative;height:30px}
 .track::before{
   content:"";position:absolute;inset:0;
@@ -148,23 +154,20 @@ h2{font-size:1.02rem;margin:0 0 3px;font-weight:620}
   background:var(--text-primary);border-radius:1px;
 }
 
-/* ---------- skills ---------- */
-.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:22px}
-.sgroup h3{
-  font-size:.76rem;text-transform:uppercase;letter-spacing:.06em;
-  color:var(--text-secondary);margin:0 0 9px;font-weight:600;
-  display:flex;align-items:center;gap:7px;
+/* ---------- skills: packed bubbles ---------- */
+/* Circle AREA is proportional to depth (radius = sqrt(level)), so the marks
+   don't overstate differences the way diameter-scaled circles do. */
+.pack{display:block;width:100%;height:auto;overflow:visible}
+.bub{cursor:default}
+.bub .hit{fill:transparent}
+.bub .disc{transition:opacity .12s}
+.bub.dim{opacity:.13}
+.bub:hover .disc,.bub:focus-visible .disc{stroke:var(--text-primary);stroke-width:1.4}
+.bub:focus{outline:none}
+.bub text{
+  pointer-events:none;text-anchor:middle;
+  font-weight:560;letter-spacing:-.01em;
 }
-.sgroup h3 .key{width:10px;height:10px;border-radius:3px}
-.srow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;
-  padding:2px 4px;border-radius:5px;cursor:default}
-.srow:hover{background:var(--wash)}
-.srow.dim{opacity:.16}
-.sname{font-size:.79rem;color:var(--text-primary);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.smeter{grid-column:1/-1;height:8px;border-radius:4px;background:var(--grid);overflow:hidden}
-.sfill{height:100%;border-radius:4px}
-.sval{font-size:.72rem;color:var(--text-muted);font-variant-numeric:tabular-nums}
 
 /* ---------- tooltip ---------- */
 .tip{
@@ -197,8 +200,8 @@ td.wrapcell{white-space:normal;min-width:260px;color:var(--text-secondary)}
 @media (max-width:720px){
   .tlwrap{--lab:0px}
   .trow{grid-template-columns:1fr;padding:5px 6px 2px}
-  .tlab{padding:0 0 3px}
-  .tlab b,.tlab span{white-space:normal}
+  .tlab{padding:0 0 3px;flex-wrap:wrap;white-space:normal}
+  .tlab b,.tlab span{flex:0 1 auto;white-space:normal;overflow:visible}
   .track{height:20px}
   .axis{margin-left:6px}
 }
@@ -268,8 +271,8 @@ td.wrapcell{white-space:normal;min-width:260px;color:var(--text-secondary)}
   <!-- ============ skills ============ -->
   <section class="card">
     <h2>Skills &amp; interests</h2>
-    <p class="sub">Self-rated depth. Select a role above to highlight the skills used there.</p>
-    <div class="sgrid" id="sk"></div>
+    <p class="sub">Bubble area is proportional to self-rated depth. Select a role above to highlight the skills used there.</p>
+    <div id="sk" role="list"></div>
     <div class="controls" style="margin:16px 0 0">
       <button class="linkbtn" id="sk-table-btn" type="button" aria-expanded="false">Show as table</button>
     </div>
@@ -453,66 +456,250 @@ function renderAxis(){
   });
 }
 
-/* ---------- skills ---------- */
+/* ---------- skills: packed bubbles ---------- */
+const SVGNS  = "http://www.w3.org/2000/svg";
 const MAXLVL = Math.max(...DATA.skills.map(s=>s.level));
-function renderSkills(){
-  const host = $("#sk"); host.textContent="";
-  SKILL_TYPES.forEach(t=>{
-    const list = DATA.skills.filter(s=>s.type===t.id).sort((a,b)=>b.level-a.level || a.name.localeCompare(b.name));
-    if(!list.length) return;
-    const g = el("div","sgroup");
-    const h = el("h3");
-    const k = el("span","key"); k.style.background="var("+t.varName+")";
-    const hl= el("span"); hl.textContent = t.label+" ("+list.length+")";
-    h.append(k,hl); g.append(h);
+const svgEl  = (tag, attrs) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for(const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+};
+const rootEl = document.querySelector(".viz-root");
+const resolve = name => getComputedStyle(rootEl).getPropertyValue(name).trim();
 
-    list.forEach(s=>{
-      const row = el("div","srow");
-      row.dataset.skill = s.name;
-      row.tabIndex = 0;
-      const nm = el("div","sname"); nm.textContent = s.name;
-      const vl = el("div","sval");  vl.textContent = s.level;
-      const m  = el("div","smeter");
-      const f  = el("div","sfill");
-      f.style.width = (s.level/MAXLVL*100)+"%";
-      f.style.background = "var("+t.varName+")";
-      m.append(f);
-      row.append(nm,vl,m);
-      row.setAttribute("aria-label", s.name+", "+t.label+", depth "+s.level+" of "+MAXLVL);
+/* Pick ink or white for a label sitting inside a coloured fill, by the fill's
+   relative luminance — so the text clears contrast on every slot in both modes. */
+function labelInk(color){
+  const m = color.match(/^#?([0-9a-f]{6})$/i);
+  if(!m) return "#ffffff";
+  const h = m[1];
+  const lin = i => {
+    const x = parseInt(h.substr(i,2),16)/255;
+    return x <= 0.03928 ? x/12.92 : Math.pow((x+0.055)/1.055, 2.4);
+  };
+  const L = 0.2126*lin(0) + 0.7152*lin(2) + 0.0722*lin(4);
+  return L > 0.42 ? "#0b0b0b" : "#ffffff";
+}
 
-      const enter = e => {
-        const d = el("div");
-        const v = el("span","t-val"); v.textContent = s.name;
-        const key = el("span","t-key"); key.style.background="var("+t.varName+")";
-        v.prepend(key);
-        const a = el("span","t-sub"); a.textContent = t.label+" · depth "+s.level+" of "+MAXLVL;
-        d.append(v,a);
-        const orgs = Object.keys(DATA.links).filter(o=>DATA.links[o].includes(s.name));
-        if(orgs.length){
-          const u = el("div","t-desc");
-          u.textContent = "Used at: "+orgs.sort().join(", ");
-          d.append(u);
-        }
-        showTip(d.innerHTML, e.clientX, e.clientY);
-      };
-      row.addEventListener("pointerenter", enter);
-      row.addEventListener("pointermove",  enter);
-      row.addEventListener("pointerleave", hideTip);
-      row.addEventListener("focus", ()=>{
-        const q=row.getBoundingClientRect();
-        enter({clientX:q.left+20, clientY:q.top});
-      });
-      row.addEventListener("blur", hideTip);
-      g.append(row);
-    });
-    host.append(g);
+/* Greedy spiral packing: walk outward from the centre and take the first spot
+   where the circle clears every placed neighbour (plus the surface gap).
+   Candidate positions follow an ellipse (ASPECT), so the cluster comes out wide
+   and short and can use the full card width instead of being a tall disc.
+   Only the candidate path is stretched — collision stays euclidean. */
+const ASPECT = 2.5;
+function placeCircle(r, placed, gap){
+  if(!placed.length) return {x:0, y:0};
+  const k = (2*r + gap) / (2*Math.PI);
+  for(let a = 0; a < 900; ){
+    const rad = k*a, x = Math.cos(a)*rad*ASPECT, y = Math.sin(a)*rad;
+    let ok = true;
+    for(let i=0; i<placed.length; i++){
+      const p = placed[i], dx = x-p.x, dy = y-p.y, need = r + p.r + gap;
+      if(dx*dx + dy*dy < need*need){ ok = false; break; }
+    }
+    if(ok) return {x, y};
+    a += Math.max(0.02, (gap*0.6)/Math.max(rad, 1));
+  }
+  return {x:0, y:0};
+}
+
+/* Text is MEASURED, not estimated. A per-character width estimate is wrong by
+   enough to matter — uppercase runs like "CRM" and "SSMS" are far wider per
+   glyph than lowercase, which pushed labels outside their circles. This probe
+   reports each string's true width at font-size 100; width scales linearly with
+   font-size, so one measurement per unique string is enough. */
+function makeMeasurer(svg){
+  // The probe must sit inside a .bub so it inherits the SAME typography as the
+  // real labels (font-weight 560, negative letter-spacing). Measuring unstyled
+  // text underestimates width by ~20%, which is enough to push labels outside
+  // their circles even though the fitting maths is correct.
+  const holder = svgEl("g", {class:"bub", opacity:"0", "pointer-events":"none"});
+  const probe  = svgEl("text", {x:0, y:0, "font-size":100});
+  holder.append(probe);
+  svg.append(holder);
+  const cache = new Map();
+  return {
+    // Rough width per unit of font-size. Only ever used to COMPARE line splits
+    // against each other — see widthAt() for why it can't be trusted absolutely.
+    unitWidth(str){
+      if(!cache.has(str)){
+        probe.setAttribute("font-size", 100);
+        probe.textContent = str;
+        let w = 0;
+        try { w = probe.getComputedTextLength()/100; } catch(e){ w = 0; }
+        cache.set(str, w > 0 ? w : str.length*0.60);
+      }
+      return cache.get(str);
+    },
+    // Exact width at a specific font size. Text width is NOT linear in
+    // font-size — glyph advances are hinted and rounded per size, so measuring
+    // at 100 and scaling down under-reports real width by roughly 20%. Anything
+    // that decides whether a label fits has to measure at the size it will use.
+    widthAt(str, size){
+      probe.setAttribute("font-size", size);
+      probe.textContent = str;
+      try { return probe.getComputedTextLength(); } catch(e){ return str.length*size*0.72; }
+    },
+    done(){ holder.remove(); }
+  };
+}
+
+/* The half-chord available to line `i` — a circle narrows toward the top and
+   bottom, so each line is checked at its own vertical offset rather than
+   against a bounding box, which would overstate the room. */
+function halfChord(i, n, size, r){
+  const dy    = (i - (n-1)/2) * size * 1.16;
+  const reach = Math.abs(dy) + size*0.66;           // include the glyph's own height
+  return reach >= r ? 0 : Math.sqrt(r*r - reach*reach) * 0.94;
+}
+function linesFit(absWidths, size, r){              // absWidths are real widths
+  for(let i=0; i<absWidths.length; i++){
+    const half = halfChord(i, absWidths.length, size, r);
+    if(half <= 0 || absWidths[i]/2 > half) return false;
+  }
+  return true;
+}
+
+/* Largest font that fits `name` inside a circle of radius r, over 1–3 line
+   splits. The split is chosen with cheap relative estimates, then the size is
+   converged on with real measurements at the size being tried. Returns null
+   when nothing fits legibly — the tooltip and table view carry it then. */
+function fitLabel(name, r, measure){
+  const words = name.split(" ");
+  const splits = [[name]];
+  if(words.length > 1){
+    for(let i=1; i<words.length; i++)
+      splits.push([words.slice(0,i).join(" "), words.slice(i).join(" ")]);
+    if(words.length > 2)
+      splits.push([words[0], words[1], words.slice(2).join(" ")]);
+  }
+  const floor = r * 0.17;
+  const CAP   = r * 0.72;      // keep visible padding inside the disc
+
+  // Binary-search the largest fitting size for EACH split, measuring at the
+  // size being tried, then keep whichever split affords the biggest text. This
+  // naturally prefers two lines for long names instead of dropping the label.
+  let best = null;
+  splits.forEach(lines=>{
+    let lo = floor, hi = CAP, got = null;
+    for(let i=0; i<11; i++){
+      const mid    = (lo + hi) / 2;
+      const widths = lines.map(l=>measure.widthAt(l, mid));
+      if(linesFit(widths, mid, r)){ got = mid; lo = mid; } else hi = mid;
+    }
+    if(got && (!best || got > best.size)) best = {lines, size:got};
   });
+  return best;
+}
+
+function renderSkills(){
+  const host = $("#sk"); host.textContent = "";
+
+  // Legend — identity never rests on colour alone.
+  const leg = el("div","controls");
+  leg.style.marginBottom = "6px";
+  SKILL_TYPES.forEach(t=>{
+    const n = DATA.skills.filter(s=>s.type===t.id).length;
+    const b = el("span","chip");
+    b.style.cursor = "default";
+    const k = el("span","key"); k.style.background = "var("+t.varName+")";
+    const s = el("span"); s.textContent = t.label+" ("+n+")";
+    b.append(k,s); leg.append(b);
+  });
+  host.append(leg);
+
+  // Largest first — greedy packing is much tighter that way.
+  const items = DATA.skills.slice().sort((a,b)=>
+    b.level - a.level || a.name.localeCompare(b.name));
+  const GAP = 0.14;                                   // the 2px surface gap
+  const placed = [];
+  items.forEach(s=>{
+    const r = Math.sqrt(s.level);
+    const p = placeCircle(r, placed, GAP);
+    placed.push({...s, r, x:p.x, y:p.y});
+  });
+
+  const minX = Math.min(...placed.map(p=>p.x-p.r)) - GAP;
+  const maxX = Math.max(...placed.map(p=>p.x+p.r)) + GAP;
+  const minY = Math.min(...placed.map(p=>p.y-p.r)) - GAP;
+  const maxY = Math.max(...placed.map(p=>p.y+p.r)) + GAP;
+
+  const svg = svgEl("svg", {
+    class: "pack",
+    viewBox: `${minX} ${minY} ${maxX-minX} ${maxY-minY}`,
+    role: "img",
+    "aria-label": `${placed.length} skills and interests, sized by self-rated depth`
+  });
+
+  // Append before building: getComputedTextLength only works once rendered.
+  host.append(svg);
+  const measure = makeMeasurer(svg);
+
+  const ink = {};
+  SKILL_TYPES.forEach(t=> ink[t.id] = labelInk(resolve(t.varName)));
+
+  placed.forEach(s=>{
+    const t = SKILL_TYPES.find(x=>x.id===s.type) || SKILL_TYPES[0];
+    const g = svgEl("g", {class:"bub", tabindex:"0", role:"listitem"});
+    g.dataset.skill = s.name;
+    g.setAttribute("aria-label",
+      `${s.name}, ${t.label}, depth ${s.level} of ${MAXLVL}`);
+
+    g.append(svgEl("circle", {
+      class:"disc", cx:s.x, cy:s.y, r:s.r, fill:"var("+t.varName+")"
+    }));
+
+    const lab = fitLabel(s.name, s.r, measure);
+    if(lab){
+      const txt = svgEl("text", {
+        x:s.x, fill:ink[s.type], "font-size":lab.size,
+        y: s.y - (lab.lines.length-1)*lab.size*0.58 + lab.size*0.34
+      });
+      lab.lines.forEach((line,i)=>{
+        const ts = svgEl("tspan", {x:s.x, dy: i ? lab.size*1.16 : 0});
+        ts.textContent = line;                       // untrusted label text
+        txt.append(ts);
+      });
+      g.append(txt);
+    }
+
+    // Hit target is larger than the mark — small bubbles are otherwise unhittable.
+    g.append(svgEl("circle", {class:"hit", cx:s.x, cy:s.y, r:Math.max(s.r, 1.6)}));
+
+    const enter = e => {
+      const d = el("div");
+      const v = el("span","t-val"); v.textContent = s.name;
+      const key = el("span","t-key"); key.style.background = "var("+t.varName+")";
+      v.prepend(key);
+      const a = el("span","t-sub");
+      a.textContent = t.label+" · depth "+s.level+" of "+MAXLVL;
+      d.append(v,a);
+      const orgs = Object.keys(DATA.links).filter(o=>DATA.links[o].includes(s.name));
+      if(orgs.length){
+        const u = el("div","t-desc");
+        u.textContent = "Used at: "+orgs.sort().join(", ");
+        d.append(u);
+      }
+      showTip(d.innerHTML, e.clientX, e.clientY);
+    };
+    g.addEventListener("pointerenter", enter);
+    g.addEventListener("pointermove",  enter);
+    g.addEventListener("pointerleave", hideTip);
+    g.addEventListener("focus", ()=>{
+      const q = g.getBoundingClientRect();
+      enter({clientX:q.left + q.width/2, clientY:q.top});
+    });
+    g.addEventListener("blur", hideTip);
+    svg.append(g);
+  });
+
+  measure.done();
 }
 
 /* ---------- selection ---------- */
 function syncSelection(){
   const used = selected ? new Set(DATA.links[selected]||[]) : null;
-  document.querySelectorAll(".srow").forEach(n=>{
+  document.querySelectorAll(".bub").forEach(n=>{
     n.classList.toggle("dim", !!used && !used.has(n.dataset.skill));
   });
   const banner = $("#banner");
@@ -583,6 +770,13 @@ renderSkills();
 renderTlTable();
 renderSkTable();
 addEventListener("resize", renderAxis);
+
+/* Label ink is derived from the resolved fill, so re-render the pack when the
+   theme flips — otherwise the in-bubble text keeps the old mode's contrast. */
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const onScheme = () => { renderSkills(); syncSelection(); };
+dark.addEventListener ? dark.addEventListener("change", onScheme)
+                      : dark.addListener(onScheme);
 })();
 </script>
 
@@ -608,30 +802,25 @@ h2{font-size:.94rem}
 .chip{padding:5px 10px;font-size:.75rem}
 .banner{padding:7px 10px;font-size:.78rem;margin-bottom:10px}
 
-/* timeline — the main height saving: 20 rows x ~10px */
-.tlwrap{--lab:196px}
-.track{height:20px}
-.bar{height:10px;border-radius:3px}
-.tlab{padding:2px 10px 2px 4px;font-size:.73rem;line-height:1.2}
-.tlab span{font-size:.68rem}
+/* Timeline — the row height was being set by the two-line label, not the bar,
+   which left ~21px of dead space around a 10px bar. Collapsing the label to a
+   single line lets the row shrink to the track height and the bars sit close. */
+.tlwrap{--lab:284px}
+.track{height:17px}
+.bar{height:11px;border-radius:3px}
+.tlab{
+  display:flex;align-items:baseline;gap:6px;
+  padding:0 10px 0 4px;font-size:.73rem;line-height:1.15;
+  white-space:nowrap;overflow:hidden;
+}
+/* Both can ellipsize, but the title's shrink factor is 20x the org's, so the
+   title gives way first and the organisation name stays whole as long as it fits. */
+.tlab b{display:inline;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tlab span{display:inline;flex:0 20 auto;font-size:.68rem;min-width:0;
+  overflow:hidden;text-overflow:ellipsis}
 .axis{height:14px;font-size:.66rem}
 
-/* skills — one line per skill instead of two */
-.sgrid{gap:8px 18px}
-.sgroup h3{font-size:.71rem;margin-bottom:5px}
-/* One line per skill: name | meter | value. The source order is name, value,
-   meter, so place each explicitly rather than letting auto-flow decide —
-   otherwise the meter lands in the narrow value column. */
-.srow{
-  grid-template-columns:minmax(0,1fr) 84px 22px;
-  gap:10px;padding:1px 3px;align-items:center;
-}
-/* grid-row:1 on all three is required, not decorative: source order is
-   name, value, meter, so once the value is placed in column 3 the auto-placement
-   cursor is past column 2 and the meter would wrap to a second row. */
-.sname {grid-column:1;grid-row:1;font-size:.75rem}
-.smeter{grid-column:2;grid-row:1;height:6px;border-radius:3px}
-.sval  {grid-column:3;grid-row:1;font-size:.68rem;text-align:right}
+/* skills — the pack is packed wide, so it needs no height cap here */
 
 .foot{font-size:.68rem;margin-top:2px}
 
