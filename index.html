@@ -19,7 +19,7 @@
 .viz-root{
   color-scheme:light;
   --surface-1:#fcfcfb; --page:#f9f9f7; --surface-1-rgb:252,252,251;
-  --tip-bg:#ffffff; --tip-ring:rgba(11,11,11,.18);
+  --tip-bg:rgba(255,255,255,.9); --tip-ring:rgba(11,11,11,.18);
   --text-primary:#0b0b0b; --text-secondary:#52514e; --text-muted:#898781;
   --grid:#e1e0d9; --baseline:#c3c2b7; --border:rgba(11,11,11,.10);
   --wash:rgba(11,11,11,.04);
@@ -32,7 +32,7 @@
   :root:where(:not([data-theme="light"])) .viz-root{
     color-scheme:dark;
     --surface-1:#1a1a19; --page:#0d0d0d; --surface-1-rgb:26,26,25;
-    --tip-bg:#2a2a28; --tip-ring:rgba(255,255,255,.20);
+    --tip-bg:rgba(42,42,40,.9); --tip-ring:rgba(255,255,255,.20);
     --text-primary:#fff; --text-secondary:#c3c2b7; --text-muted:#898781;
     --grid:#2c2c2a; --baseline:#383835; --border:rgba(255,255,255,.10);
     --wash:rgba(255,255,255,.06);
@@ -43,7 +43,7 @@
 :root[data-theme="dark"] .viz-root{
   color-scheme:dark;
   --surface-1:#1a1a19; --page:#0d0d0d; --surface-1-rgb:26,26,25;
-    --tip-bg:#2a2a28; --tip-ring:rgba(255,255,255,.20);
+    --tip-bg:rgba(42,42,40,.9); --tip-ring:rgba(255,255,255,.20);
   --text-primary:#fff; --text-secondary:#c3c2b7; --text-muted:#898781;
   --grid:#2c2c2a; --baseline:#383835; --border:rgba(255,255,255,.10);
   --wash:rgba(255,255,255,.06);
@@ -176,10 +176,9 @@ h2{font-size:1.02rem;margin:0 0 3px;font-weight:620}
 .tip{
   position:fixed;z-index:60;max-width:340px;pointer-events:none;opacity:0;
   transition:opacity .09s;color:var(--text-primary);
-  /* Fully opaque on purpose. Any alpha here lets the Gantt bar or bubble behind
-     bleed through and read as a clash; separation from the card comes from a
-     lifted surface (--tip-bg is a step off --surface-1) plus the ring and
-     shadow, not from transparency. */
+  /* 90% by request. The panel is a lifted surface (--tip-bg sits a step off
+     --surface-1) rather than the card colour, so it still separates from what's
+     behind it even with the 10% bleed; the ring and shadow carry the rest. */
   background:var(--tip-bg);
   border:1px solid var(--tip-ring);border-radius:9px;padding:11px 13px;
   box-shadow:0 8px 26px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.16);
